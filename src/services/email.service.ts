@@ -10,6 +10,7 @@ import { patchPaymentMeta, removePaymentMetaKey } from '@/utils/payment-meta';
 
 const PROVIDER_NAMES: Record<string, string> = {
   yookassa: 'ЮKassa',
+  tbank: 'Т-Банк',
   heleket: 'Heleket',
   wata: 'Wata',
   robokassa: 'Robokassa',

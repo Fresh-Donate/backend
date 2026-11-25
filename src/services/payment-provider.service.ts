@@ -25,6 +25,16 @@ const DEFAULT_PROVIDERS: ProviderDefinition[] = [
     supportedCurrencies: ['RUB'],
   },
   {
+    providerId: 'tbank',
+    name: 'Т-Банк',
+    description: 'Карты, СБП, T-Pay',
+    icon: 'i-lucide-landmark',
+    credentials: { terminalKey: '', password: '', apiToken: '' },
+    providerConfig: {},
+    commissionPercent: 0,
+    supportedCurrencies: ['RUB'],
+  },
+  {
     providerId: 'heleket',
     name: 'Heleket',
     description: 'Криптовалюта: BTC, ETH, USDT и другие',
@@ -95,7 +105,7 @@ const DEFAULT_PROVIDERS: ProviderDefinition[] = [
   },
 ];
 
-const PUBLIC_CREDENTIALS = new Set(['shopId', 'merchantId', 'merchantLogin']);
+const PUBLIC_CREDENTIALS = new Set(['shopId', 'merchantId', 'merchantLogin', 'terminalKey']);
 
 function isSecretCredential(key: string): boolean {
   return !PUBLIC_CREDENTIALS.has(key);
@@ -193,6 +203,7 @@ export class PaymentProviderService {
     const { credentials, ...rest } = data;
     await provider.update({
       ...rest,
+      ...(providerId === 'tbank' && { supportedCurrencies: ['RUB'] }),
       ...(credentials && { credentials: mergeCredentials(provider.credentials || {}, credentials) }),
     });
     return toDto(provider);

@@ -6,6 +6,7 @@ import { TebexGateway } from '@/gateways/tebex.gateway';
 import { CryptoBotGateway } from '@/gateways/cryptobot.gateway';
 import { RobokassaGateway } from '@/gateways/robokassa.gateway';
 import { RollyPayGateway } from '@/gateways/rollypay.gateway';
+import { TBankGateway } from '@/gateways/tbank.gateway';
 import { PaymentProvider } from '@/models/payment-provider.model';
 import { PaymentError } from '@/core/errors';
 import type {
@@ -97,6 +98,38 @@ const webhookRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
     }
 
     return reply.code(200).send({ status: 'ok' });
+  });
+
+  fastify.post<{ Body: Record<string, unknown> }>('/tbank', {
+    config: { rateLimit: { max: 200, timeWindow: 60000 } },
+  }, async (request, reply) => {
+    const payload = request.body;
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      return reply.code(400).send({ error: 'Bad request' });
+    }
+
+    const provider = await PaymentProvider.findOne({ where: { providerId: 'tbank' } });
+    const { terminalKey, password } = provider?.credentials ?? {};
+    if (!terminalKey || !password) {
+      return reply.code(503).send({ error: 'Not configured' });
+    }
+    if (!TBankGateway.verifyWebhookSignature(payload, terminalKey, password)) {
+      return reply.code(403).send({ error: 'Invalid signature' });
+    }
+
+    const { OrderId, PaymentId, Status, Amount, Success } = payload;
+    if (typeof OrderId === 'string' && (typeof PaymentId === 'string' || Number.isSafeInteger(PaymentId))
+      && typeof Status === 'string' && (typeof Amount === 'number' || typeof Amount === 'string')
+      && typeof Success === 'boolean') {
+      try {
+        await paymentService.handleTBankWebhook({ OrderId, PaymentId: String(PaymentId), Status, Amount, Success });
+      } catch (error) {
+        request.log.error({ err: error }, 'Т-Банк: ошибка обработки уведомления');
+        return reply.code(500).send({ error: RETRY_LATER });
+      }
+    }
+
+    return reply.code(200).type('text/plain').send('OK');
   });
 
   fastify.post<{

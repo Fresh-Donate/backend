@@ -31,6 +31,7 @@ import { TebexGateway } from '@/gateways/tebex.gateway';
 import { CryptoBotGateway } from '@/gateways/cryptobot.gateway';
 import { RobokassaGateway } from '@/gateways/robokassa.gateway';
 import { RollyPayGateway } from '@/gateways/rollypay.gateway';
+import { TBankGateway, type TBankWebhookPayload } from '@/gateways/tbank.gateway';
 import { config } from '@/config';
 import { buildAmountInTargetSql, convert, toBaseCurrency, isSupportedCurrency } from '@/utils/currency';
 import type {
@@ -829,6 +830,37 @@ export class PaymentService {
         externalPaymentId: yooPayment.id,
         externalPaymentUrl: yooPayment.confirmation?.confirmation_url || null,
       });
+    } else if (provider.providerId === 'tbank') {
+      const { terminalKey, password, apiToken } = provider.credentials;
+      if (!terminalKey || !password) {
+        throw new PaymentError('Укажите ключ и пароль терминала Т-Банка в панели.', 'TBANK_NOT_CONFIGURED');
+      }
+
+      const amount = Math.round(Number(payment.totalAmount) * 100);
+      if (payment.currency !== 'RUB' || !Number.isSafeInteger(amount) || amount <= 0) {
+        throw new ValidationError('Т-Банк принимает платежи с положительной суммой в рублях.');
+      }
+
+      const returnUrl = new URL(config.payment.returnUrl);
+      returnUrl.searchParams.set('paymentId', payment.id);
+      const successUrl = returnUrl.href;
+      returnUrl.searchParams.set('failed', '1');
+
+      const gateway = new TBankGateway(terminalKey, password, apiToken);
+      const bankPayment = await gateway.createPayment({
+        amount,
+        orderId: payment.id,
+        description: `${productName} - FreshDonate`,
+        notificationUrl: `${config.payment.webhookBaseUrl.replace(/\/+$/, '')}/webhooks/tbank`,
+        successUrl,
+        failUrl: returnUrl.href,
+      });
+
+      await payment.update({
+        providerId: provider.providerId,
+        externalPaymentId: bankPayment.id,
+        externalPaymentUrl: bankPayment.url,
+      });
     } else if (provider.providerId === 'heleket') {
       const { apiKey, merchantId } = provider.credentials;
       if (!apiKey || !merchantId) {
@@ -1040,6 +1072,36 @@ export class PaymentService {
           rollypay: { testMode: provider.testMode },
         },
       });
+    }
+  }
+
+  async handleTBankWebhook(payload: TBankWebhookPayload): Promise<void> {
+    if (!isUuid(payload.OrderId)) return;
+
+    const payment = await Payment.findOne({
+      where: { id: payload.OrderId, providerId: 'tbank', externalPaymentId: String(payload.PaymentId) },
+    });
+    if (!payment) return;
+
+    const status = payload.Status;
+    if (status === 'CONFIRMED' && payload.Success) {
+      const amount = Number(payload.Amount);
+      if (payment.currency !== 'RUB' || !Number.isSafeInteger(amount) || amount <= 0
+        || amount !== Math.round(Number(payment.totalAmount) * 100)) {
+        console.warn(`Т-Банк: сумма или валюта платежа ${payment.id} не совпадает с заказом`);
+        return;
+      }
+
+      await this.markPaid(payment, { paidAt: new Date() });
+    } else if (status === 'REFUNDED' && payload.Success) {
+      await this.transition(payment.id, { status: { [Op.ne]: 'refunded' } }, { status: 'refunded' });
+    } else if (['CANCELED', 'DEADLINE_EXPIRED', 'REJECTED', 'REVERSED'].includes(status)) {
+      await this.transition(
+        payment.id,
+        { status: 'pending' },
+        { status: status === 'DEADLINE_EXPIRED' ? 'expired' : 'failed' },
+        { cancelReason: status },
+      );
     }
   }
 
