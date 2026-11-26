@@ -3,7 +3,9 @@ import * as assert from 'node:assert';
 import { createHmac } from 'node:crypto';
 import { build } from '../helper';
 import { PaymentProvider } from '../../src/models/payment-provider.model';
-import { PaymentService } from '../../src/services/payment.service';
+import { WataPaymentProvider } from '@/services/payments/providers/wata.provider';
+import { RollyPayPaymentProvider } from '@/services/payments/providers/rollypay.provider';
+import { RobokassaPaymentProvider } from '@/services/payments/providers/robokassa.provider';
 
 // We only exercise the validation paths that do NOT call into the
 // payment service — calls that touch Sequelize hang on teardown with SKIP_DB=true
@@ -43,7 +45,7 @@ function skipSignature(t: { after: (fn: () => void) => void }, name: string) {
 test('POST /webhooks/wata — 500 when processing fails, so the provider retries', async (t) => {
   skipSignature(t, 'WATA_SKIP_SIGNATURE_CHECK');
   t.mock.method(PaymentProvider, 'findOne', async () => ({ credentials: {}, testMode: false }));
-  t.mock.method(PaymentService.prototype, 'handleWataWebhook', async () => {
+  t.mock.method(WataPaymentProvider.prototype, 'handleWebhook', async () => {
     throw new Error('database is down');
   });
   const app = await build(t);
@@ -60,7 +62,7 @@ test('POST /webhooks/wata — 500 when processing fails, so the provider retries
 test('POST /webhooks/wata — 200 once the payment is processed', async (t) => {
   skipSignature(t, 'WATA_SKIP_SIGNATURE_CHECK');
   t.mock.method(PaymentProvider, 'findOne', async () => ({ credentials: {}, testMode: false }));
-  t.mock.method(PaymentService.prototype, 'handleWataWebhook', async () => {});
+  t.mock.method(WataPaymentProvider.prototype, 'handleWebhook', async () => {});
   const app = await build(t);
 
   const res = await app.inject({
@@ -75,7 +77,7 @@ test('POST /webhooks/wata — 200 once the payment is processed', async (t) => {
 test('POST /webhooks/robokassa — no OK answer when processing fails, so Robokassa keeps retrying', async (t) => {
   skipSignature(t, 'ROBOKASSA_SKIP_SIGNATURE_CHECK');
   t.mock.method(PaymentProvider, 'findOne', async () => ({ credentials: {}, testMode: false, providerConfig: {} }));
-  t.mock.method(PaymentService.prototype, 'handleRobokassaWebhook', async () => {
+  t.mock.method(RobokassaPaymentProvider.prototype, 'handleWebhook', async () => {
     throw new Error('database is down');
   });
   const app = await build(t);
@@ -93,7 +95,7 @@ test('POST /webhooks/robokassa — no OK answer when processing fails, so Roboka
 
 test('POST /webhooks/rollypay — 403 on a bad signature', async (t) => {
   t.mock.method(PaymentProvider, 'findOne', async () => ({ credentials: { signingSecret: 'secret' }, testMode: false }));
-  const handle = t.mock.method(PaymentService.prototype, 'handleRollyPayWebhook', async () => {});
+  const handle = t.mock.method(RollyPayPaymentProvider.prototype, 'handleWebhook', async () => {});
   const app = await build(t);
 
   const res = await app.inject({
@@ -109,7 +111,7 @@ test('POST /webhooks/rollypay — 403 on a bad signature', async (t) => {
 
 test('POST /webhooks/rollypay — 200 with a valid signature over the raw body', async (t) => {
   t.mock.method(PaymentProvider, 'findOne', async () => ({ credentials: { signingSecret: 'secret' }, testMode: false }));
-  const handle = t.mock.method(PaymentService.prototype, 'handleRollyPayWebhook', async () => {});
+  const handle = t.mock.method(RollyPayPaymentProvider.prototype, 'handleWebhook', async () => {});
   const app = await build(t);
 
   const body = '{"event_type":"payment.paid","status":"paid","order_id":"order-1"}';
@@ -130,7 +132,7 @@ test('POST /webhooks/rollypay — 200 with a valid signature over the raw body',
 test('POST /webhooks/rollypay — 500 when processing fails, so RollyPay retries', async (t) => {
   skipSignature(t, 'ROLLYPAY_SKIP_SIGNATURE_CHECK');
   t.mock.method(PaymentProvider, 'findOne', async () => ({ credentials: {}, testMode: false }));
-  t.mock.method(PaymentService.prototype, 'handleRollyPayWebhook', async () => {
+  t.mock.method(RollyPayPaymentProvider.prototype, 'handleWebhook', async () => {
     throw new Error('database is down');
   });
   const app = await build(t);

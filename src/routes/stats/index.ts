@@ -1,8 +1,8 @@
 import { type FastifyPluginAsync } from 'fastify';
-import { PaymentService } from '@/services/payment.service';
+import { PaymentStatsService } from '@/services/payments/payment-stats.service';
 
 const statsRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
-  const paymentService = new PaymentService();
+  const paymentService = new PaymentStatsService();
 
   fastify.get('/', {
     onRequest: [fastify.authenticate],

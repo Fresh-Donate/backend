@@ -38,9 +38,11 @@ export class UpgradePricingService {
       };
     }
 
-    const basePrice = Number(product.price);
     const promoPercent = totalDiscountPercent(activePromotionsAt(product.promotions));
-    const unitPrice = applyDiscount(basePrice, promoPercent);
+    return this.evaluateProduct(nickname, product, applyDiscount(Number(product.price), promoPercent));
+  }
+
+  async evaluateProduct(nickname: string, product: Product, unitPrice: number): Promise<UpgradeEvaluation> {
     const currency = product.currency;
 
     const upgradeGroups = (product.groups || []).filter((g) => g.upgradeMode);

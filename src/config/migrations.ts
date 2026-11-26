@@ -135,7 +135,8 @@ async function cartTables(db: Sequelize): Promise<void> {
 
   await db.query(`
     ALTER TABLE payments
-      ADD COLUMN IF NOT EXISTS items_count INTEGER NOT NULL DEFAULT 1;
+      ADD COLUMN IF NOT EXISTS items_count INTEGER NOT NULL DEFAULT 1,
+      ADD COLUMN IF NOT EXISTS user_selected_count INTEGER DEFAULT 1;
   `);
 
   await db.query(`
@@ -159,7 +160,7 @@ async function cartTables(db: Sequelize): Promise<void> {
       ROUND(p.product_price / GREATEST(p.user_selected_count, 1), 2),
       COALESCE(NULLIF(p.product_currency, ''), p.currency),
       p.quantity,
-      p.user_selected_count,
+      COALESCE(p.user_selected_count, 1),
       p.product_price,
       p.created_at,
       p.updated_at
@@ -194,6 +195,11 @@ async function paymentIndexes(db: Sequelize): Promise<void> {
 }
 
 async function deliveryQueue(db: Sequelize): Promise<void> {
+  // Older versions reach this migration before model sync adds force_delivery.
+  await db.query(`
+    ALTER TABLE products ADD COLUMN IF NOT EXISTS force_delivery BOOLEAN DEFAULT FALSE;
+  `);
+
   await db.query(`
     ALTER TABLE payment_deliveries ALTER COLUMN server_id DROP NOT NULL;
   `);

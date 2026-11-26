@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import * as assert from 'node:assert';
 import { build } from '../helper';
 import { ProductService } from '@/services/product.service';
-import { PaymentService } from '@/services/payment.service';
+import { PaymentCheckoutService } from '@/services/payments/payment-checkout.service';
 import { PaymentOptionService } from '@/services/payment-option.service';
 
 const fullProduct = {
@@ -75,7 +75,7 @@ test('GET /products — strips commands and other admin-only fields', async (t) 
 });
 
 test('POST /payments — returns only checkout fields', async (t) => {
-  t.mock.method(PaymentService.prototype, 'create', async () => fullPayment);
+  t.mock.method(PaymentCheckoutService.prototype, 'create', async () => fullPayment);
   const app = await build(t);
 
   const res = await app.inject({
@@ -88,7 +88,7 @@ test('POST /payments — returns only checkout fields', async (t) => {
 });
 
 test('POST /payments/cart — returns only checkout fields', async (t) => {
-  t.mock.method(PaymentService.prototype, 'createCart', async () => fullPayment);
+  t.mock.method(PaymentCheckoutService.prototype, 'createCart', async () => fullPayment);
   const app = await build(t);
 
   const res = await app.inject({
@@ -125,7 +125,7 @@ test('GET /payment-options — returns only fields the shop renders', async (t) 
 });
 
 test('POST /payments — passes the resolved client ip, not a raw X-Forwarded-For, and limits checkouts per ip', async (t) => {
-  const create = t.mock.method(PaymentService.prototype, 'create', async () => fullPayment);
+  const create = t.mock.method(PaymentCheckoutService.prototype, 'create', async () => fullPayment);
   const app = await build(t);
 
   const statuses: number[] = [];
