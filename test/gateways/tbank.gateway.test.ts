@@ -52,3 +52,16 @@ test('TBank Init treats a bank error over HTTP 200 as a failed checkout', async 
   await assert.rejects(gateway.createPayment(params), { code: 'TBANK_CREATE_ERROR', message: /309/ });
   assert.ok(api.isDone());
 });
+
+test('TBank Init reports the transport code without dumping the Axios error', async () => {
+  const api = nock('https://securepay.tinkoff.ru')
+    .post('/v2/Init')
+    .replyWithError({ code: 'SELF_SIGNED_CERT_IN_CHAIN', message: 'internal transport details' });
+
+  const gateway = new TBankGateway('terminal', 'password');
+  await assert.rejects(gateway.createPayment(params), {
+    code: 'TBANK_CREATE_ERROR',
+    message: 'Т-Банк: API банка недоступен (SELF_SIGNED_CERT_IN_CHAIN)',
+  });
+  assert.ok(api.isDone());
+});

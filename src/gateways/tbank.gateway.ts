@@ -1,6 +1,11 @@
 import axios, { type AxiosInstance } from 'axios';
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { Agent } from 'node:https';
+import { getCACertificates, rootCertificates } from 'node:tls';
 import { PaymentError } from '@/core/errors';
+import { TBANK_ROOT_CA } from './tbank-ca';
+
+const tbankAgent = new Agent({ ca: [...(getCACertificates?.('default') ?? rootCertificates), TBANK_ROOT_CA] });
 
 interface CreateTBankPaymentParams {
   amount: number;
@@ -36,6 +41,7 @@ export class TBankGateway {
     this.client = axios.create({
       baseURL: 'https://securepay.tinkoff.ru/v2',
       headers: apiToken ? { Authorization: `Bearer ${apiToken}` } : undefined,
+      httpsAgent: tbankAgent,
       timeout: 15000,
       maxRedirects: 0,
     });
@@ -65,15 +71,18 @@ export class TBankGateway {
       }
 
       const id = String(data.PaymentId ?? '');
-      const url = typeof data.PaymentURL === 'string' ? URL.parse(data.PaymentURL) : null;
+      const url = typeof data.PaymentURL === 'string' ? new URL(data.PaymentURL) : null;
       if (!/^\d+$/.test(id) || url?.protocol !== 'https:') {
         throw new Error('invalid payment ID or checkout URL');
       }
       return { id, url: url.href };
     } catch (error) {
-      const reason = axios.isAxiosError(error)
-        ? (error.response ? `HTTP ${error.response.status}` : 'bank API unavailable')
-        : (error instanceof Error ? error.message : 'unknown error');
+      let reason = error instanceof Error ? error.message : 'unknown error';
+      if (axios.isAxiosError(error)) {
+        const code = error.code;
+        const diagnostic = code && /^[A-Z][A-Z0-9_]{1,63}$/.test(code) ? ` (${code})` : '';
+        reason = error.response ? `HTTP ${error.response.status}` : `API банка недоступен${diagnostic}`;
+      }
       throw new PaymentError(`Т-Банк: ${reason}`, 'TBANK_CREATE_ERROR');
     }
   }
