@@ -1,5 +1,8 @@
 import { type FastifyPluginAsync } from 'fastify';
-import { PaymentService } from '@/services/payment.service';
+import { CartPricingService } from '@/services/payments/cart-pricing.service';
+import { PaymentCheckoutService } from '@/services/payments/payment-checkout.service';
+import { PaymentLifecycleService } from '@/services/payments/payment-lifecycle.service';
+import { PaymentQueryService } from '@/services/payments/payment-query.service';
 import { DeliveryService } from '@/services/delivery.service';
 import { EmailService } from '@/services/email.service';
 import { ValidationError } from '@/core';
@@ -30,7 +33,10 @@ function toCheckoutResponse(payment: PaymentDto) {
 }
 
 const paymentRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
-  const service = new PaymentService();
+  const pricing = new CartPricingService();
+  const payments = new PaymentQueryService();
+  const lifecycle = new PaymentLifecycleService();
+  const checkout = new PaymentCheckoutService(pricing, payments, lifecycle);
   const deliveryService = new DeliveryService();
   const emailService = new EmailService();
 
@@ -65,7 +71,7 @@ const paymentRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
       response: checkoutResponseSchema,
     },
   }, async (request, reply) => {
-    const payment = await service.create({ ...request.body, customerIp: request.ip });
+    const payment = await checkout.create({ ...request.body, customerIp: request.ip });
     return reply.code(201).send(toCheckoutResponse(payment));
   });
 
@@ -109,7 +115,7 @@ const paymentRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
       response: checkoutResponseSchema,
     },
   }, async (request, reply) => {
-    const payment = await service.createCart({ ...request.body, customerIp: request.ip });
+    const payment = await checkout.createCart({ ...request.body, customerIp: request.ip });
     return reply.code(201).send(toCheckoutResponse(payment));
   });
 
@@ -138,7 +144,7 @@ const paymentRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
       },
     },
   }, async (request) => {
-    return service.previewCart(request.body.nickname || '', request.body.items || []);
+    return pricing.previewCart(request.body.nickname || '', request.body.items || []);
   });
 
   fastify.post<{
@@ -155,11 +161,11 @@ const paymentRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
       },
     },
   }, async (request) => {
-    return service.previewPrice(request.body.nickname || '', request.body.productId);
+    return pricing.previewPrice(request.body.nickname || '', request.body.productId);
   });
 
   fastify.get<{ Params: { id: string } }>('/:id/status', async (request, reply) => {
-    const payment = await service.findById(request.params.id);
+    const payment = await payments.findById(request.params.id);
     if (!payment) return reply.code(404).send({ error: 'Payment not found' });
     return {
       id: payment.id,
@@ -187,7 +193,7 @@ const paymentRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
     onRequest: [fastify.authenticate],
   }, async (request) => {
     const { status, search, limit, offset } = request.query;
-    return service.findAll({
+    return payments.findAll({
       status,
       search,
       limit: limit ? parseInt(limit, 10) : undefined,
@@ -198,7 +204,7 @@ const paymentRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
   fastify.get<{ Params: { id: string } }>('/:id', {
     onRequest: [fastify.authenticate],
   }, async (request, reply) => {
-    const payment = await service.findById(request.params.id);
+    const payment = await payments.findById(request.params.id);
     if (!payment) return reply.code(404).send({ error: 'Payment not found' });
     return payment;
   });
@@ -206,16 +212,16 @@ const paymentRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
   fastify.post<{ Params: { id: string } }>('/:id/confirm', {
     onRequest: [fastify.authenticate],
   }, async (request) => {
-    return service.confirmPayment(request.params.id);
+    return lifecycle.confirmPayment(request.params.id);
   });
 
   fastify.post<{ Params: { id: string } }>('/:id/force-delivery', {
     onRequest: [fastify.authenticate],
   }, async (request, reply) => {
-    const existing = await service.findById(request.params.id);
+    const existing = await payments.findById(request.params.id);
     if (!existing) return reply.code(404).send({ error: 'Payment not found' });
     await deliveryService.force(existing.id);
-    return service.findById(existing.id);
+    return payments.findById(existing.id);
   });
 
   fastify.post<{ Params: { id: string } }>('/:id/resend-receipt', {

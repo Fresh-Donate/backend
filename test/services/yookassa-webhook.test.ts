@@ -1,7 +1,8 @@
 import { test, before, after, beforeEach, type TestContext } from 'node:test';
 import * as assert from 'node:assert';
 import nock from 'nock';
-import { PaymentService } from '../../src/services/payment.service';
+import { YooKassaPaymentProvider } from '@/services/payments/providers/yookassa.provider';
+import { PaymentLifecycleService } from '@/services/payments/payment-lifecycle.service';
 import { Payment } from '../../src/models/payment.model';
 import { PaymentProvider } from '../../src/models/payment-provider.model';
 import { PaymentError } from '../../src/core/errors';
@@ -48,7 +49,7 @@ test('handleYooKassaWebhook — ignores a forged "succeeded" notification when t
     created_at: 'now',
   });
 
-  await new PaymentService().handleYooKassaWebhook('ext-1');
+  await new YooKassaPaymentProvider(new PaymentLifecycleService()).handleWebhook('ext-1');
 
   assert.deepStrictEqual(updates, []);
   assert.ok(nock.isDone());
@@ -66,7 +67,7 @@ test('handleYooKassaWebhook — marks the payment failed when the API says cance
     cancellation_details: { party: 'yoo_money', reason: 'expired_on_confirmation' },
   });
 
-  await new PaymentService().handleYooKassaWebhook('ext-2');
+  await new YooKassaPaymentProvider(new PaymentLifecycleService()).handleWebhook('ext-2');
 
   assert.strictEqual(updates.length, 1);
   assert.strictEqual(updates[0]!.status, 'failed');
@@ -77,7 +78,7 @@ test('handleYooKassaWebhook — throws PaymentError when the API is unavailable,
   nock(BASE).get('/v3/payments/ext-3').reply(500, { type: 'error', description: 'Internal error' });
 
   await assert.rejects(
-    () => new PaymentService().handleYooKassaWebhook('ext-3'),
+    () => new YooKassaPaymentProvider(new PaymentLifecycleService()).handleWebhook('ext-3'),
     (err) => err instanceof PaymentError,
   );
   assert.deepStrictEqual(updates, []);
@@ -86,7 +87,7 @@ test('handleYooKassaWebhook — throws PaymentError when the API is unavailable,
 test('handleYooKassaWebhook — does not call the API for a payment that is already settled', async (t) => {
   const updates = stubDb(t, 'delivered');
 
-  await new PaymentService().handleYooKassaWebhook('ext-4');
+  await new YooKassaPaymentProvider(new PaymentLifecycleService()).handleWebhook('ext-4');
 
   assert.deepStrictEqual(updates, []);
 });
@@ -106,10 +107,10 @@ test('handleYooKassaWebhook — a repeated "succeeded" notification does not sta
   };
   nock(BASE).get('/v3/payments/ext-5').twice().reply(200, succeeded);
 
-  const service = new PaymentService();
+  const service = new YooKassaPaymentProvider(new PaymentLifecycleService());
   await Promise.all([
-    service.handleYooKassaWebhook('ext-5'),
-    service.handleYooKassaWebhook('ext-5'),
+    service.handleWebhook('ext-5'),
+    service.handleWebhook('ext-5'),
   ]);
 
   assert.strictEqual(updates.length, 1);

@@ -1,11 +1,12 @@
 import { type FastifyPluginAsync } from 'fastify';
-import { PaymentService } from '@/services/payment.service';
+import { paymentProviders } from '@/services/payments/providers';
 import { HeleketGateway } from '@/gateways/heleket.gateway';
 import { WataGateway } from '@/gateways/wata.gateway';
 import { TebexGateway } from '@/gateways/tebex.gateway';
 import { CryptoBotGateway } from '@/gateways/cryptobot.gateway';
 import { RobokassaGateway } from '@/gateways/robokassa.gateway';
 import { RollyPayGateway } from '@/gateways/rollypay.gateway';
+import { TBankGateway } from '@/gateways/tbank.gateway';
 import { PaymentProvider } from '@/models/payment-provider.model';
 import { PaymentError } from '@/core/errors';
 import type {
@@ -18,8 +19,6 @@ import type {
 const RETRY_LATER = 'Webhook processing failed, retry later';
 
 const webhookRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
-  const paymentService = new PaymentService();
-
   // Replace the JSON parser inside this scope so we can keep the raw bytes
   // on `request.rawBody`. Wata signs the raw body; re-serialising would
   // produce a different signature. Encapsulated, so other plugins are
@@ -87,7 +86,7 @@ const webhookRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
     request.log.info(`YooKassa webhook: ${event} for payment ${object?.id}`);
 
     try {
-      await paymentService.handleYooKassaWebhook(String(object?.id ?? ''));
+      await paymentProviders.yookassa.handleWebhook(String(object?.id ?? ''));
     } catch (error: any) {
       request.log.error(`YooKassa webhook processing error: ${error.message}`);
       if (error instanceof PaymentError) {
@@ -97,6 +96,38 @@ const webhookRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
     }
 
     return reply.code(200).send({ status: 'ok' });
+  });
+
+  fastify.post<{ Body: Record<string, unknown> }>('/tbank', {
+    config: { rateLimit: { max: 200, timeWindow: 60000 } },
+  }, async (request, reply) => {
+    const payload = request.body;
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      return reply.code(400).send({ error: 'Bad request' });
+    }
+
+    const provider = await PaymentProvider.findOne({ where: { providerId: 'tbank' } });
+    const { terminalKey, password } = provider?.credentials ?? {};
+    if (!terminalKey || !password) {
+      return reply.code(503).send({ error: 'Not configured' });
+    }
+    if (!TBankGateway.verifyWebhookSignature(payload, terminalKey, password)) {
+      return reply.code(403).send({ error: 'Invalid signature' });
+    }
+
+    const { OrderId, PaymentId, Status, Amount, Success } = payload;
+    if (typeof OrderId === 'string' && (typeof PaymentId === 'string' || Number.isSafeInteger(PaymentId))
+      && typeof Status === 'string' && (typeof Amount === 'number' || typeof Amount === 'string')
+      && typeof Success === 'boolean') {
+      try {
+        await paymentProviders.tbank.handleWebhook({ OrderId, PaymentId: String(PaymentId), Status, Amount, Success });
+      } catch (error) {
+        request.log.error({ err: error }, 'Т-Банк: ошибка обработки уведомления');
+        return reply.code(500).send({ error: RETRY_LATER });
+      }
+    }
+
+    return reply.code(200).type('text/plain').send('OK');
   });
 
   fastify.post<{
@@ -126,7 +157,7 @@ const webhookRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
     request.log.info(`Heleket webhook: status=${payload.status} uuid=${payload.uuid} order=${payload.order_id}`);
 
     try {
-      await paymentService.handleHeleketWebhook(payload);
+      await paymentProviders.heleket.handleWebhook(payload);
     } catch (error: any) {
       request.log.error(`Heleket webhook processing error: ${error.message}`);
       return reply.code(500).send({ error: RETRY_LATER });
@@ -175,7 +206,7 @@ const webhookRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
     );
 
     try {
-      await paymentService.handleCryptoBotWebhook(update);
+      await paymentProviders.cryptobot.handleWebhook(update);
     } catch (error: any) {
       request.log.error(`CryptoBot webhook processing error: ${error.message}`);
       return reply.code(500).send({ error: RETRY_LATER });
@@ -225,7 +256,7 @@ const webhookRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
     );
 
     try {
-      await paymentService.handleWataWebhook(payload);
+      await paymentProviders.wata.handleWebhook(payload);
     } catch (error: any) {
       request.log.error(`Wata webhook processing error: ${error.message}`);
       return reply.code(500).send({ error: RETRY_LATER });
@@ -282,7 +313,7 @@ const webhookRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
     }
 
     try {
-      await paymentService.handleTebexWebhook(payload);
+      await paymentProviders.tebex.handleWebhook(payload);
     } catch (error: any) {
       request.log.error(`Tebex webhook processing error: ${error.message}`);
       return reply.code(500).send({ error: RETRY_LATER });
@@ -328,7 +359,7 @@ const webhookRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
     );
 
     try {
-      await paymentService.handleRollyPayWebhook(payload);
+      await paymentProviders.rollypay.handleWebhook(payload);
     } catch (error: any) {
       request.log.error(`RollyPay webhook processing error: ${error.message}`);
       return reply.code(500).send({ error: RETRY_LATER });
@@ -380,7 +411,7 @@ const webhookRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
     );
 
     try {
-      await paymentService.handleRobokassaWebhook(payload);
+      await paymentProviders.robokassa.handleWebhook(payload);
     } catch (error: any) {
       request.log.error(`Robokassa webhook processing error: ${error.message}`);
       return reply.code(500).type('text/plain').send('ERROR');
