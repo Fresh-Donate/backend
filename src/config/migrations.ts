@@ -274,6 +274,13 @@ async function shopFields(db: Sequelize): Promise<void> {
   `);
 }
 
+async function catalogOrder(db: Sequelize): Promise<void> {
+  await db.query(`
+    ALTER TABLE IF EXISTS products ADD COLUMN IF NOT EXISTS sort_order INTEGER;
+    ALTER TABLE IF EXISTS groups ADD COLUMN IF NOT EXISTS sort_order INTEGER;
+  `);
+}
+
 const migrations: Migration[] = [
   { name: '001-customers-snapshot', up: snapshotCustomers },
   { name: '002-multi-server', up: multiServerTables },
@@ -281,6 +288,7 @@ const migrations: Migration[] = [
   { name: '004-payment-indexes', up: paymentIndexes },
   { name: '005-delivery-queue', up: deliveryQueue },
   { name: '006-shop-fields', up: shopFields },
+  { name: '007-catalog-order', up: catalogOrder },
 ];
 
 export async function runMigrations(db: Sequelize): Promise<void> {

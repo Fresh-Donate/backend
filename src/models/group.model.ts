@@ -14,13 +14,14 @@ interface GroupAttributes {
    * current price is subtracted from the new product's price.
    */
   upgradeMode: boolean;
+  sortOrder: number | null;
   createdAt: Date;
   updatedAt: Date;
 }
 
 type GroupCreationAttributes = Optional<
   GroupAttributes,
-  'id' | 'upgradeMode' | 'createdAt' | 'updatedAt'
+  'id' | 'upgradeMode' | 'sortOrder' | 'createdAt' | 'updatedAt'
 >;
 
 @Table({ tableName: 'groups' })
@@ -31,6 +32,9 @@ export class Group extends BaseModel<GroupAttributes, GroupCreationAttributes> {
   @Default(false)
   @Column({ type: DataType.BOOLEAN, field: 'upgrade_mode' })
   declare upgradeMode: boolean;
+
+  @Column(DataType.INTEGER)
+  declare sortOrder: number | null;
 
   @BelongsToMany(() => Product, () => GroupProduct)
   declare products: Product[];

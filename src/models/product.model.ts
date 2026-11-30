@@ -26,11 +26,12 @@ interface ProductAttributes {
   imageUrl: string;
   allowCustomCount: boolean;
   forceDelivery: boolean;
+  sortOrder: number | null;
   createdAt: Date;
   updatedAt: Date;
 }
 
-type ProductCreationAttributes = Optional<ProductAttributes, 'id' | 'description' | 'commands' | 'imageUrl' | 'allowCustomCount' | 'forceDelivery' | 'createdAt' | 'updatedAt'>;
+type ProductCreationAttributes = Optional<ProductAttributes, 'id' | 'description' | 'commands' | 'imageUrl' | 'allowCustomCount' | 'forceDelivery' | 'sortOrder' | 'createdAt' | 'updatedAt'>;
 
 @Table({ tableName: 'products' })
 export class Product extends BaseModel<ProductAttributes, ProductCreationAttributes> {
@@ -70,6 +71,9 @@ export class Product extends BaseModel<ProductAttributes, ProductCreationAttribu
   @Default(false)
   @Column(DataType.BOOLEAN)
   declare forceDelivery: boolean;
+
+  @Column(DataType.INTEGER)
+  declare sortOrder: number | null;
 
   @BelongsToMany(() => Promotion, () => PromotionProduct)
   declare promotions: Promotion[];
