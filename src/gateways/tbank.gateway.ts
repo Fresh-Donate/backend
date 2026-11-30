@@ -3,6 +3,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { Agent } from 'node:https';
 import { getCACertificates, rootCertificates } from 'node:tls';
 import { PaymentError } from '@/core/errors';
+import type { TBankReceipt } from '@/types/tbank';
 import { TBANK_ROOT_CA } from './tbank-ca';
 
 const tbankAgent = new Agent({ ca: [...(getCACertificates?.('default') ?? rootCertificates), TBANK_ROOT_CA] });
@@ -14,6 +15,7 @@ interface CreateTBankPaymentParams {
   notificationUrl: string;
   successUrl: string;
   failUrl: string;
+  receipt?: TBankReceipt;
 }
 
 export interface TBankWebhookPayload {
@@ -58,6 +60,7 @@ export class TBankGateway {
       SuccessURL: params.successUrl,
       FailURL: params.failUrl,
       DATA: { OperationInitiatorType: '0' },
+      ...(params.receipt ? { Receipt: params.receipt } : {}),
     };
 
     try {
@@ -67,6 +70,9 @@ export class TBankGateway {
       });
       if (data?.Success !== true) {
         const code = String(data?.ErrorCode ?? '');
+        if (code === '309') {
+          throw new Error('терминал требует чек (309). Проверьте настройки фискализации в панели.');
+        }
         throw new Error(/^\d+$/.test(code) ? `bank error ${code}` : 'payment rejected by the bank');
       }
 

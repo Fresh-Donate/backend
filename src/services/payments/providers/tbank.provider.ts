@@ -1,11 +1,13 @@
 import { config } from '@/config';
 import { PaymentError, ValidationError } from '@/core';
 import { TBankGateway, type TBankWebhookPayload } from '@/gateways/tbank.gateway';
+import { PaymentItem } from '@/models/payment-item.model';
 import { Payment } from '@/models/payment.model';
 import type { PaymentProvider } from '@/models/payment-provider.model';
 import { isUuid } from '@/utils/uuid';
 import type { PaymentLifecycleService } from '../payment-lifecycle.service';
 import type { ExternalPayment, PaymentProviderAdapter } from './payment-provider';
+import { buildTBankReceipt, readTBankFiscalization } from './tbank-receipt';
 
 export class TBankPaymentProvider implements PaymentProviderAdapter<TBankWebhookPayload> {
   constructor(private readonly lifecycle: PaymentLifecycleService) {}
@@ -28,6 +30,13 @@ export class TBankPaymentProvider implements PaymentProviderAdapter<TBankWebhook
     const successUrl = returnUrl.href;
     returnUrl.searchParams.set('failed', '1');
 
+    const fiscalization = readTBankFiscalization(provider.providerConfig);
+    const receipt = fiscalization
+      ? buildTBankReceipt(await PaymentItem.findAll({
+        where: { paymentId: payment.id }, order: [['created_at', 'ASC'], ['id', 'ASC']],
+      }), amount, payment.customerEmail, fiscalization)
+      : undefined;
+
     const gateway = new TBankGateway(terminalKey, password, apiToken);
     const bankPayment = await gateway.createPayment({
       amount,
@@ -36,6 +45,7 @@ export class TBankPaymentProvider implements PaymentProviderAdapter<TBankWebhook
       notificationUrl: `${config.payment.webhookBaseUrl.replace(/\/+$/, '')}/webhooks/tbank`,
       successUrl,
       failUrl: returnUrl.href,
+      receipt,
     });
 
     return {

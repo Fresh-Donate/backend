@@ -1,6 +1,7 @@
 import { PaymentProvider } from '@/models/payment-provider.model';
 import { NotFoundError } from '@/core';
 import type { PaymentProviderDto, UpdatePaymentProviderDto } from '@/types';
+import { readTBankFiscalization } from './payments/providers/tbank-receipt';
 
 interface ProviderDefinition {
   providerId: string;
@@ -201,6 +202,7 @@ export class PaymentProviderService {
     }
 
     const { credentials, ...rest } = data;
+    if (providerId === 'tbank' && rest.providerConfig) readTBankFiscalization(rest.providerConfig);
     await provider.update({
       ...rest,
       ...(providerId === 'tbank' && { supportedCurrencies: ['RUB'] }),
