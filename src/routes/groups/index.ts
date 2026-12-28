@@ -1,6 +1,7 @@
 import { type FastifyPluginAsync } from 'fastify';
 import { GroupService } from '@/services/group.service';
 import type { CreateGroupDto, UpdateGroupDto } from '@/types';
+import { catalogMoveSchema, type CatalogMove } from '@/types/catalog-order';
 
 const groupBodySchema = {
   type: 'object' as const,
@@ -39,6 +40,13 @@ const groupRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
       productIds: request.body.productIds || [],
     });
     return reply.code(201).send(group);
+  });
+
+  fastify.put<{ Body: CatalogMove }>('/order', {
+    onRequest: [fastify.authenticate],
+    schema: { body: catalogMoveSchema },
+  }, async (request) => {
+    return service.reorder(request.body);
   });
 
   fastify.put<{

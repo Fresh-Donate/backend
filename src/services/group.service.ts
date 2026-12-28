@@ -3,6 +3,8 @@ import { Group } from '@/models/group.model';
 import { Product } from '@/models/product.model';
 import { NotFoundError, ValidationError } from '@/core';
 import type { GroupDto, CreateGroupDto, UpdateGroupDto } from '@/types';
+import type { CatalogMove } from '@/types/catalog-order';
+import { catalogOrder, moveCatalogItem } from './catalog-order.service';
 
 export async function assertGroupsExist(ids: string[]): Promise<void> {
   if (ids.length === 0) return;
@@ -28,9 +30,13 @@ export class GroupService {
   async findAll(): Promise<GroupDto[]> {
     const groups = await Group.findAll({
       include: [{ model: Product, attributes: ['id'], through: { attributes: [] as string[] } }],
-      order: [['created_at', 'DESC']],
+      order: catalogOrder,
     });
     return groups.map(toDto);
+  }
+
+  async reorder(move: CatalogMove): Promise<string[]> {
+    return moveCatalogItem(Group, move);
   }
 
   async findById(id: string): Promise<GroupDto> {

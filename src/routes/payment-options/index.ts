@@ -1,6 +1,7 @@
 import { type FastifyPluginAsync } from 'fastify';
 import { PaymentOptionService } from '@/services/payment-option.service';
 import type { CreatePaymentOptionDto, UpdatePaymentOptionDto } from '@/types';
+import { catalogMoveSchema, type CatalogMove } from '@/types/catalog-order';
 
 const paymentOptionRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
   const service = new PaymentOptionService();
@@ -52,6 +53,13 @@ const paymentOptionRoutes: FastifyPluginAsync = async (fastify): Promise<void> =
   }, async (request, reply) => {
     const option = await service.create(request.body);
     return reply.code(201).send(option);
+  });
+
+  fastify.put<{ Body: CatalogMove }>('/order', {
+    onRequest: [fastify.authenticate],
+    schema: { body: catalogMoveSchema },
+  }, async (request) => {
+    return service.reorder(request.body);
   });
 
   fastify.put<{

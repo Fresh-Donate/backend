@@ -18,6 +18,8 @@ import {
 import { assertServersExist } from './server.service';
 import { assertGroupsExist } from './group.service';
 import { SettingsService } from './settings.service';
+import { catalogOrder, moveCatalogItem } from './catalog-order.service';
+import type { CatalogMove } from '@/types/catalog-order';
 
 function toDto(p: Product, now: Date = new Date()): ProductDto {
   const price = Number(p.price);
@@ -102,6 +104,10 @@ export class ProductService {
     return products.map(toPublicDto);
   }
 
+  async reorder(move: CatalogMove): Promise<string[]> {
+    return moveCatalogItem(Product, move);
+  }
+
   private async loadAll(opts: { includeHidden: boolean }): Promise<ProductDto[]> {
     const settings = await this.settingsService.get();
     const hideUnservered = settings.multi_server_enabled && !opts.includeHidden;
@@ -115,7 +121,7 @@ export class ProductService {
       : undefined;
 
     const products = await Product.findAll({
-      order: [['created_at', 'DESC']],
+      order: catalogOrder,
       include: [PROMOTION_INCLUDE, GROUP_INCLUDE, SERVER_INCLUDE],
       ...(where ? { where: where as any } : {}),
     });
@@ -185,6 +191,7 @@ export class ProductService {
     const patch: Record<string, unknown> = { ...data };
     delete patch.serverIds;
     delete patch.groupIds;
+    delete patch.sortOrder;
     if (resolvedForce !== undefined) patch.forceDelivery = resolvedForce;
 
     await product.update(patch);

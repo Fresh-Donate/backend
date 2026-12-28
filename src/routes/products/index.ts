@@ -1,6 +1,7 @@
 import { type FastifyPluginAsync } from 'fastify';
 import { ProductService } from '@/services/product.service';
 import type { CreateProductDto, UpdateProductDto } from '@/types';
+import { catalogMoveSchema, type CatalogMove } from '@/types/catalog-order';
 
 const productBodySchema = {
   type: 'object' as const,
@@ -95,6 +96,13 @@ const productRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
   }, async (request, reply) => {
     const product = await service.create(request.body);
     return reply.code(201).send(product);
+  });
+
+  fastify.put<{ Body: CatalogMove }>('/order', {
+    onRequest: [fastify.authenticate],
+    schema: { body: catalogMoveSchema },
+  }, async (request) => {
+    return service.reorder(request.body);
   });
 
   fastify.put<{
