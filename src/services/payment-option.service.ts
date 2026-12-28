@@ -1,3 +1,4 @@
+import type { Order } from 'sequelize';
 import { PaymentOption } from '@/models/payment-option.model';
 import { NotFoundError } from '@/core';
 import type {
@@ -6,6 +7,14 @@ import type {
   CreatePaymentOptionDto,
   UpdatePaymentOptionDto,
 } from '@/types';
+import type { CatalogMove } from '@/types/catalog-order';
+import { moveCatalogItem, withCatalogOrderLock } from './catalog-order.service';
+
+const paymentOptionOrder: Order = [
+  ['sortOrder', 'ASC'],
+  ['createdAt', 'ASC'],
+  ['id', 'ASC'],
+];
 
 function toDto(o: PaymentOption): PaymentOptionDto {
   return {
@@ -30,16 +39,20 @@ function toPublicDto(o: PaymentOption): PublicPaymentOptionDto {
 
 export class PaymentOptionService {
   async findAll(): Promise<PaymentOptionDto[]> {
-    const options = await PaymentOption.findAll({ order: [['sort_order', 'ASC'], ['created_at', 'ASC']] });
+    const options = await PaymentOption.findAll({ order: paymentOptionOrder });
     return options.map(toDto);
   }
 
   async findEnabled(): Promise<PublicPaymentOptionDto[]> {
     const options = await PaymentOption.findAll({
       where: { enabled: true },
-      order: [['sort_order', 'ASC'], ['created_at', 'ASC']],
+      order: paymentOptionOrder,
     });
     return options.map(toPublicDto);
+  }
+
+  async reorder(move: CatalogMove): Promise<string[]> {
+    return moveCatalogItem(PaymentOption, move, paymentOptionOrder);
   }
 
   async findById(id: string): Promise<PaymentOptionDto> {
@@ -49,12 +62,13 @@ export class PaymentOptionService {
   }
 
   async create(data: CreatePaymentOptionDto): Promise<PaymentOptionDto> {
-    if (data.sortOrder === undefined) {
-      const maxOrder = await PaymentOption.max<number, PaymentOption>('sortOrder');
-      data.sortOrder = (maxOrder || 0) + 1;
-    }
-    const option = await PaymentOption.create(data);
-    return toDto(option);
+    if (data.sortOrder !== undefined) return toDto(await PaymentOption.create(data));
+
+    return withCatalogOrderLock(PaymentOption.tableName, async (transaction) => {
+      const maxOrder = await PaymentOption.max<number, PaymentOption>('sortOrder', { transaction });
+      const option = await PaymentOption.create({ ...data, sortOrder: (maxOrder || 0) + 1 }, { transaction });
+      return toDto(option);
+    });
   }
 
   async update(id: string, data: UpdatePaymentOptionDto): Promise<PaymentOptionDto> {

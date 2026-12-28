@@ -22,6 +22,7 @@ const PROTECTED: Case[] = [
 
   { method: 'PUT', url: '/payment-providers/yookassa' },
   { method: 'POST', url: '/payment-options', payload: { label: 'x' } },
+  { method: 'PUT', url: '/payment-options/order' },
   { method: 'PUT', url: '/payment-options/some-id' },
   { method: 'DELETE', url: '/payment-options/some-id' },
 
